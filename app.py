@@ -92,7 +92,7 @@ def main() -> None:
     st.title("📰 Daily Tech Brief Generator")
     st.caption(
         "Generate an executive-ready brief on any policy or technology topic. "
-        "Fetches recent news, summarises it with Claude, and scores political "
+        "Fetches recent news, summarises it with Gemini, and scores political "
         "relevance."
     )
 
