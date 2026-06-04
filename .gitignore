@@ -1,0 +1,22 @@
+# Environment / secrets
+.env
+.env.local
+.streamlit/secrets.toml
+
+# Cache (runtime artifact)
+.cache/
+*.cache
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
