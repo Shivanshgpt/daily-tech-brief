@@ -1,7 +1,7 @@
-"""Claude-powered analysis of fetched articles.
+"""Gemini-powered analysis of fetched articles.
 
 A single batched request analyses *all* articles at once and returns, via a
-forced tool call (guaranteed-valid JSON):
+structured JSON schema (guaranteed-valid output):
 
   * 2 bullet summary points per article
   * a Political Heat Score (1-5) per article, with a one-sentence justification
@@ -17,77 +17,38 @@ from __future__ import annotations
 import json
 from typing import List
 
-import anthropic
+from google import genai
+from google.genai import types
+from pydantic import BaseModel
 
 from . import cache, config
 from .news import Article
 
-# Tool schema that forces Claude to return well-structured analysis.
-ANALYSIS_TOOL = {
-    "name": "record_brief",
-    "description": "Record the structured analysis of the news articles.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "executive_summary": {
-                "type": "string",
-                "description": (
-                    "A neutral, executive-ready summary of the overall situation "
-                    "across all articles, 3 to 4 sentences."
-                ),
-            },
-            "articles": {
-                "type": "array",
-                "description": "Per-article analysis, in the same order as the input.",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "index": {
-                            "type": "integer",
-                            "description": "The article number provided in the input.",
-                        },
-                        "summary_bullets": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "minItems": 2,
-                            "maxItems": 2,
-                            "description": "Exactly two concise bullet points.",
-                        },
-                        "heat_score": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 5,
-                            "description": (
-                                "Political Heat Score: 1 = politically neutral / "
-                                "routine, 5 = highly politically charged or contentious."
-                            ),
-                        },
-                        "heat_justification": {
-                            "type": "string",
-                            "description": "One sentence justifying the heat score.",
-                        },
-                    },
-                    "required": [
-                        "index",
-                        "summary_bullets",
-                        "heat_score",
-                        "heat_justification",
-                    ],
-                },
-            },
-        },
-        "required": ["executive_summary", "articles"],
-    },
-}
+
+# --- Structured-output schema (forces well-formed JSON) ----------------------
+class ArticleAnalysis(BaseModel):
+    index: int
+    summary_bullets: List[str]
+    heat_score: int
+    heat_justification: str
+
+
+class BriefAnalysis(BaseModel):
+    executive_summary: str
+    articles: List[ArticleAnalysis]
+
 
 SYSTEM_PROMPT = (
     "You are a senior policy and technology analyst preparing an executive "
     "brief for busy decision-makers. You write in clear, neutral, factual "
-    "language and avoid speculation. The Political Heat Score measures how "
-    "politically sensitive or contentious a development is (1 = routine/"
-    "apolitical, 5 = highly charged, partisan, or likely to provoke strong "
-    "political reaction), not whether the news is good or bad. Always call "
-    "the record_brief tool with your analysis."
+    "language and avoid speculation. For each article produce exactly two "
+    "concise summary bullets and a Political Heat Score from 1 to 5. The "
+    "Political Heat Score measures how politically sensitive or contentious a "
+    "development is (1 = routine/apolitical, 5 = highly charged, partisan, or "
+    "likely to provoke strong political reaction), not whether the news is "
+    "good or bad. Give a one-sentence justification for each score. Finally "
+    "write a 3-4 sentence executive summary covering the whole topic. Use the "
+    "same 'index' value that each article was given in the input."
 )
 
 
@@ -99,10 +60,7 @@ def _build_user_prompt(topic: str, articles: List[Article]) -> str:
     lines = [
         f'Topic: "{topic}"',
         "",
-        f"Analyse the following {len(articles)} recent news articles. For each "
-        "article write exactly two summary bullets, assign a Political Heat "
-        "Score (1-5) with a one-sentence justification, and then write a 3-4 "
-        "sentence executive summary covering the whole topic.",
+        f"Analyse the following {len(articles)} recent news articles.",
         "",
     ]
     for i, art in enumerate(articles):
@@ -115,39 +73,47 @@ def _build_user_prompt(topic: str, articles: List[Article]) -> str:
     return "\n".join(lines)
 
 
-def _call_claude(topic: str, articles: List[Article]) -> dict:
+def _call_gemini(topic: str, articles: List[Article]) -> dict:
     if not config.api_key_available():
         raise LLMError(
-            "ANTHROPIC_API_KEY is not set. Add it to your .env locally or to "
-            "the app's Secrets when deployed."
+            "GOOGLE_API_KEY is not set. Add it to your .env locally or to the "
+            "app's Secrets when deployed."
         )
 
-    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    client = genai.Client(api_key=config.GOOGLE_API_KEY)
     try:
-        response = client.messages.create(
-            model=config.ANTHROPIC_MODEL,
-            max_tokens=2048,
-            system=SYSTEM_PROMPT,
-            tools=[ANALYSIS_TOOL],
-            tool_choice={"type": "tool", "name": "record_brief"},
-            messages=[
-                {"role": "user", "content": _build_user_prompt(topic, articles)}
-            ],
+        response = client.models.generate_content(
+            model=config.GEMINI_MODEL,
+            contents=_build_user_prompt(topic, articles),
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                response_mime_type="application/json",
+                response_schema=BriefAnalysis,
+                temperature=0.3,
+            ),
         )
-    except anthropic.APIError as exc:  # network / auth / rate limit
-        raise LLMError(f"Anthropic API error: {exc}") from exc
+    except Exception as exc:  # network / auth / quota / parsing
+        raise LLMError(f"Gemini API error: {exc}") from exc
 
-    for block in response.content:
-        if block.type == "tool_use" and block.name == "record_brief":
-            return block.input
-    raise LLMError("Model did not return a structured analysis.")
+    # Prefer the SDK-parsed object; fall back to manual JSON parsing.
+    parsed = getattr(response, "parsed", None)
+    if isinstance(parsed, BriefAnalysis):
+        return parsed.model_dump()
+
+    text = getattr(response, "text", None)
+    if not text:
+        raise LLMError("Model returned an empty response.")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"Could not parse model response as JSON: {exc}") from exc
 
 
 def analyze(topic: str, articles: List[Article]) -> tuple[dict, bool]:
     """Return ``(analysis, from_cache)`` for the given topic and articles.
 
-    ``analysis`` is the validated tool input: ``executive_summary`` (str) and
-    ``articles`` (list of per-article dicts keyed by ``index``).
+    ``analysis`` is a dict with ``executive_summary`` (str) and ``articles``
+    (list of per-article dicts keyed by ``index``).
     """
     if not articles:
         raise LLMError("No articles to analyse.")
@@ -155,9 +121,9 @@ def analyze(topic: str, articles: List[Article]) -> tuple[dict, bool]:
     # Cache key reflects the topic, model, and the exact article set so a new
     # set of headlines invalidates stale analysis.
     fingerprint = "|".join(a.title for a in articles)
-    cache_key = f"analysis::{config.ANTHROPIC_MODEL}::{topic.strip().lower()}::{fingerprint}"
+    cache_key = f"analysis::{config.GEMINI_MODEL}::{topic.strip().lower()}::{fingerprint}"
 
     analysis, from_cache = cache.get_or_compute(
-        cache_key, lambda: _call_claude(topic, articles)
+        cache_key, lambda: _call_gemini(topic, articles)
     )
     return analysis, from_cache

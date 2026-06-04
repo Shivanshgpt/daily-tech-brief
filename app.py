@@ -107,11 +107,11 @@ def main() -> None:
             "contentious each development is."
         )
         st.divider()
-        st.write(f"**Model:** `{config.ANTHROPIC_MODEL}`")
+        st.write(f"**Model:** `{config.GEMINI_MODEL}`")
         st.write(f"**Articles per topic:** {config.MAX_ARTICLES}")
         st.write(f"**Cache window:** {config.CACHE_TTL_SECONDS // 60} min")
         if not config.api_key_available():
-            st.error("⚠️ ANTHROPIC_API_KEY not configured.")
+            st.error("⚠️ GOOGLE_API_KEY not configured.")
 
     with st.form("brief_form"):
         topic = st.text_input(
@@ -129,14 +129,14 @@ def main() -> None:
             return
         if not config.api_key_available():
             st.error(
-                "ANTHROPIC_API_KEY is not configured. Add it to a local .env "
+                "GOOGLE_API_KEY is not configured. Add it to a local .env "
                 "file or to the app's Secrets on Streamlit Community Cloud."
             )
             return
 
         generated_at = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
         try:
-            with st.spinner("Fetching news and analysing with Claude…"):
+            with st.spinner("Fetching news and analysing with Gemini…"):
                 brief = generate_brief(topic, generated_at)
         except LLMError as exc:
             st.error(f"Analysis failed: {exc}")

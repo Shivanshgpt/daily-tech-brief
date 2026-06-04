@@ -26,10 +26,13 @@ def _get_int(name: str, default: int) -> int:
         return default
 
 
-# --- LLM ---------------------------------------------------------------------
-ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "").strip()
-# Fast + inexpensive model, well suited to short structured analysis.
-ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5").strip()
+# --- LLM (Google Gemini) -----------------------------------------------------
+# GOOGLE_API_KEY is the standard name; GEMINI_API_KEY is accepted as a fallback.
+GOOGLE_API_KEY: str = (
+    os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
+).strip()
+# Fast + free-tier model, well suited to short structured analysis.
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
 # --- News fetching -----------------------------------------------------------
 MAX_ARTICLES: int = _get_int("MAX_ARTICLES", 8)
@@ -40,5 +43,5 @@ CACHE_DIR: str = os.getenv("CACHE_DIR", ".cache").strip()
 
 
 def api_key_available() -> bool:
-    """True when an Anthropic key is configured."""
-    return bool(ANTHROPIC_API_KEY)
+    """True when a Google Gemini key is configured."""
+    return bool(GOOGLE_API_KEY)
