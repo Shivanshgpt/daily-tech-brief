@@ -1,9 +1,13 @@
 [theme]
 primaryColor = "#d8861f"
-backgroundColor = "#faf7f2"
-secondaryBackgroundColor = "#ffffff"
+backgroundColor = "#efe5d3"
+secondaryBackgroundColor = "#fbf8f3"
 textColor = "#1f2533"
 font = "sans serif"
+
+[client]
+# Hide the top-right toolbar (the GitHub/Fork + menu chrome) for a clean header.
+toolbarMode = "minimal"
 
 [server]
 headless = true

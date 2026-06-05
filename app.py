@@ -30,7 +30,13 @@ CUSTOM_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600&display=swap');
 
-.stApp { background: linear-gradient(180deg, #faf7f2 0%, #f3eee6 100%); }
+.stApp {
+  background:
+    radial-gradient(1100px 520px at 88% -8%, rgba(232,161,58,0.16), transparent 60%),
+    radial-gradient(900px 480px at -5% 8%, rgba(58,47,41,0.10), transparent 55%),
+    linear-gradient(160deg, #f1e7d4 0%, #e9dcc4 55%, #e3d6bd 100%);
+  background-attachment: fixed;
+}
 header[data-testid="stHeader"] { background: transparent; }
 .block-container { max-width: 940px; padding-top: 1.6rem; padding-bottom: 3rem; }
 html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
